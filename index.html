@@ -102,6 +102,14 @@
     .bar.mem > span { background: linear-gradient(90deg, #34d399, #22d3ee); }
     .bar.net > span { background: linear-gradient(90deg, #a78bfa, #fb7185); }
 
+    .controls { padding: 0 clamp(18px,4vw,34px) 8px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    .range-btn {
+      appearance:none; border:1px solid rgba(150,215,255,.16); background:rgba(255,255,255,.04); color:#d8efff;
+      padding:9px 12px; border-radius:10px; font:inherit; font-size:13px; font-weight:700; cursor:pointer;
+    }
+    .range-btn:hover { background:rgba(255,255,255,.08); }
+    .range-btn.active { background:rgba(34,211,238,.16); border-color:rgba(103,232,249,.45); color:#ecfeff; box-shadow: inset 0 0 0 1px rgba(103,232,249,.18); }
+    .controls-note { font-size:12px; color:var(--muted2); margin-left:auto; }
     .charts { padding: 10px clamp(18px, 4vw, 34px) 30px; display: grid; grid-template-columns: 1fr; gap: 16px; }
     .chart-card {
       padding: 18px 18px 14px; border-radius: 20px;
@@ -160,6 +168,15 @@
         <div class="status-pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Подключение…</span></div>
       </div>
 
+      <div class="controls" aria-label="Период">
+        <button class="range-btn" data-range="1h">1 час</button>
+        <button class="range-btn" data-range="6h">6 часов</button>
+        <button class="range-btn" data-range="24h">24 часа</button>
+        <button class="range-btn" data-range="7d">7 дней</button>
+        <button class="range-btn" data-range="30d">30 дней</button>
+        <div class="controls-note" id="rangeNote">Окно: последний час</div>
+      </div>
+
       <div class="stats">
         <div class="stat">
           <div class="stat-label">CPU</div>
@@ -197,7 +214,7 @@
             </div>
           </div>
           <div class="chart-wrap"><canvas id="cpuMemChart"></canvas></div>
-          <div class="chart-foot"><span>последний час</span><span id="cpuMemRange">—</span></div>
+          <div class="chart-foot"><span id="cpuMemWindow">последний час</span><span id="cpuMemRange">—</span></div>
         </div>
 
         <div class="chart-card">
@@ -209,7 +226,7 @@
             </div>
           </div>
           <div class="chart-wrap"><canvas id="netChart"></canvas></div>
-          <div class="chart-foot"><span>последний час</span><span id="netRange">—</span></div>
+          <div class="chart-foot"><span id="netWindow">последний час</span><span id="netRange">—</span></div>
         </div>
       </div>
 
@@ -226,8 +243,11 @@
     </div>
   </div>
   <script>
-    const API = 'https://metrics.starkuz.ru/api/metrics';
+    const API_BASE = 'https://metrics.starkuz.ru/api/metrics';
     const REFRESH_MS = 15000;
+    const RANGE_LABELS = { '1h':'последний час', '6h':'последние 6 часов', '24h':'последние 24 часа', '7d':'последние 7 дней', '30d':'последние 30 дней' };
+    let currentRange = (new URLSearchParams(location.search).get('range') || '1h');
+    if (!RANGE_LABELS[currentRange]) currentRange = '1h';
 
     function fmtPct(v) {
       if (v == null || !isFinite(v)) return '—';
@@ -274,25 +294,27 @@
       const mem = c.memory_percent;
       const rx = c.net_rx_bps;
       const tx = c.net_tx_bps;
+      const cores = c.cpu_cores;
 
       document.getElementById('cpuVal').textContent = fmtPct(cpu);
       document.getElementById('cpuBar').style.width = clamp(cpu || 0, 0, 100) + '%';
-      document.getElementById('cpuMeta').textContent = 'load avg (1m): ' + (c.load1 != null ? Number(c.load1).toFixed(2) : '—');
+      const load = c.load1 != null ? Number(c.load1).toFixed(2) : '—';
+      document.getElementById('cpuMeta').textContent = 'load avg (1m): ' + load + (cores != null ? ' из ' + Number(cores).toFixed(0) + ' ядер' : '');
 
       document.getElementById('memVal').textContent = fmtPct(mem);
       document.getElementById('memBar').style.width = clamp(mem || 0, 0, 100) + '%';
       const used = (c.memory_total_bytes != null && c.memory_available_bytes != null) ? (c.memory_total_bytes - c.memory_available_bytes) : null;
-      document.getElementById('memMeta').textContent = (used != null ? fmtBytes(used) + ' / ' + fmtBytes(c.memory_total_bytes) : 'использование RAM');
+      document.getElementById('memMeta').textContent = (used != null ? fmtBytes(used) + ' из ' + fmtBytes(c.memory_total_bytes) : 'использование RAM');
 
       document.getElementById('netVal').textContent = '↓ ' + fmtBps(rx);
-      document.getElementById('netMeta').textContent = '↑ ' + fmtBps(tx);
+      document.getElementById('netMeta').textContent = '↑ ' + fmtBps(tx) + ' (текущая скорость)';
       const netScale = Math.max(rx || 0, tx || 0, 1);
       const netPct = clamp((netScale / (100 * 1000 * 1000)) * 100, 2, 100); // visual only
       document.getElementById('netBar').style.width = netPct + '%';
 
       document.getElementById('upVal').textContent = fmtUptime(c.uptime_seconds);
-      document.getElementById('upMeta').textContent = 'нагрузка за 1 мин: ' + (c.load1 != null ? Number(c.load1).toFixed(2) : '—');
-      const loadPct = c.load1 != null ? clamp((c.load1 / 8) * 100, 0, 100) : 0; // 8 threads
+      document.getElementById('upMeta').textContent = 'нагрузка: ' + load + (cores != null ? ' / ' + Number(cores).toFixed(0) + ' ядер' : '');
+      const loadPct = (c.load1 != null && cores) ? clamp((c.load1 / cores) * 100, 0, 100) : 0;
       document.getElementById('loadBar').style.width = loadPct + '%';
 
       const ts = data.ts ? new Date(data.ts) : new Date();
@@ -309,6 +331,14 @@
       }).filter(p => isFinite(p.t)).sort((a,b) => a.t - b.t);
     }
 
+    function formatXLabel(ts, rangeKey) {
+      const d = new Date(ts);
+      if (rangeKey === '7d' || rangeKey === '30d') {
+        return d.toLocaleDateString('ru-RU', { day:'2-digit', month:'2-digit' });
+      }
+      return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    }
+
     function drawLineChart(canvas, seriesList, opts) {
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
@@ -321,7 +351,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
 
-      const pad = { l: 48, r: 16, t: 14, b: 28 };
+      const pad = { l: 58, r: 16, t: 14, b: 30 };
       const iw = W - pad.l - pad.r;
       const ih = H - pad.t - pad.b;
 
@@ -329,8 +359,8 @@
       if (all.length === 0) {
         ctx.fillStyle = 'rgba(191,226,247,.55)';
         ctx.font = '13px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif';
-        ctx.fillText('Нет данных', pad.l, pad.t + 20);
-        return;
+        ctx.fillText('Нет данных (ожидаем сбор метрик)', pad.l, pad.t + 20);
+        return { minY: 0, maxY: 1 };
       }
       let minX = Math.min(...all.map(p => p.t));
       let maxX = Math.max(...all.map(p => p.t));
@@ -346,10 +376,10 @@
       const x = t => pad.l + ((t - minX) / (maxX - minX)) * iw;
       const y = v => pad.t + ih - ((v - minY) / (maxY - minY)) * ih;
 
-      // grid
+      // grid + y scale
       ctx.strokeStyle = 'rgba(150,215,255,.10)';
       ctx.lineWidth = 1;
-      ctx.fillStyle = 'rgba(191,226,247,.55)';
+      ctx.fillStyle = 'rgba(191,226,247,.68)';
       ctx.font = '11px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif';
       const ticks = 4;
       for (let i = 0; i <= ticks; i++) {
@@ -357,16 +387,24 @@
         const yy = y(vv);
         ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(W - pad.r, yy); ctx.stroke();
         const label = opts.formatY ? opts.formatY(vv) : String(Math.round(vv));
-        ctx.fillText(label, 4, yy + 4);
+        ctx.fillText(label, 6, yy + 4);
+      }
+      // y axis title
+      if (opts.yTitle) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(191,226,247,.55)';
+        ctx.font = '10px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif';
+        ctx.fillText(opts.yTitle, 6, 10);
+        ctx.restore();
       }
       // x labels
       const xTicks = 4;
       for (let i = 0; i <= xTicks; i++) {
         const tt = minX + (i / xTicks) * (maxX - minX);
         const xx = x(tt);
-        const d = new Date(tt);
-        const label = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-        ctx.fillText(label, xx - 14, H - 6);
+        const label = formatXLabel(tt, currentRange);
+        ctx.fillStyle = 'rgba(191,226,247,.62)';
+        ctx.fillText(label, Math.min(W - 40, Math.max(pad.l, xx - 16)), H - 6);
       }
 
       // series
@@ -390,6 +428,7 @@
         ctx.fillStyle = s.fill || 'rgba(56,189,248,.08)';
         ctx.fill();
       });
+      return { minY, maxY };
     }
 
     function niceMax(v) {
@@ -406,6 +445,16 @@
     }
 
     let lastData = null;
+    function setActiveRange(rangeKey) {
+      document.querySelectorAll('.range-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.range === rangeKey);
+      });
+      const label = RANGE_LABELS[rangeKey] || rangeKey;
+      document.getElementById('rangeNote').textContent = 'Окно: ' + label;
+      document.getElementById('cpuMemWindow').textContent = label;
+      document.getElementById('netWindow').textContent = label;
+    }
+
     function renderCharts(data) {
       lastData = data;
       const h = data.history || {};
@@ -417,18 +466,22 @@
       drawLineChart(document.getElementById('cpuMemChart'), [
         { data: cpu, color: '#38bdf8', fill: 'rgba(56,189,248,.10)' },
         { data: mem, color: '#34d399', fill: 'rgba(52,211,153,.08)' },
-      ], { minY: 0, maxY: 100, formatY: v => Math.round(v) + '%' });
+      ], { minY: 0, maxY: 100, formatY: v => Math.round(v) + '%', yTitle: 'Шкала: %' });
 
       drawLineChart(document.getElementById('netChart'), [
         { data: rx, color: '#a78bfa', fill: 'rgba(167,139,250,.10)' },
         { data: tx, color: '#fb7185', fill: 'rgba(251,113,133,.07)' },
-      ], { minY: 0, autoMaxY: true, formatY: v => fmtBps(v) });
+      ], { minY: 0, autoMaxY: true, formatY: v => fmtBps(v), yTitle: 'Шкала: бит/с' });
 
       const range = (arr) => {
         if (!arr.length) return '—';
-        const a = new Date(arr[0].t).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
-        const b = new Date(arr[arr.length-1].t).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
-        return a + ' — ' + b;
+        const a = new Date(arr[0].t);
+        const b = new Date(arr[arr.length-1].t);
+        const sameDay = a.toDateString() === b.toDateString();
+        const fmt = (d) => (currentRange === '7d' || currentRange === '30d')
+          ? d.toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })
+          : (sameDay ? d.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'}) : d.toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}));
+        return fmt(a) + ' — ' + fmt(b);
       };
       document.getElementById('cpuMemRange').textContent = range(cpu.length ? cpu : mem);
       document.getElementById('netRange').textContent = range(rx.length ? rx : tx);
@@ -436,11 +489,13 @@
 
     async function load() {
       try {
-        const res = await fetch(API, { cache: 'no-store' });
+        const url = API_BASE + '?range=' + encodeURIComponent(currentRange);
+        const res = await fetch(url, { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         renderStats(data);
         renderCharts(data);
+        setActiveRange(currentRange);
         setStatus(true, 'Онлайн · обновляется каждые 15 с');
       } catch (e) {
         console.error(e);
@@ -449,7 +504,19 @@
       }
     }
 
+    document.querySelectorAll('.range-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentRange = btn.dataset.range;
+        const u = new URL(location.href);
+        u.searchParams.set('range', currentRange);
+        history.replaceState(null, '', u.toString());
+        setActiveRange(currentRange);
+        load();
+      });
+    });
+
     window.addEventListener('resize', () => { if (lastData) renderCharts(lastData); });
+    setActiveRange(currentRange);
     load();
     setInterval(load, REFRESH_MS);
   </script>
