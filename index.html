@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07111f">
+  <meta name="description" content="Нагрузка сервера DEVHOME — графики CPU, памяти и сети в реальном времени и за последний час.">
+  <title>DEVHOME — нагрузка сервера</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #e8f6ff;
+      --muted: rgba(191, 226, 247, .72);
+      --muted2: rgba(191, 226, 247, .50);
+      --accent: #67e8f9;
+      --accent2: #7dd3fc;
+      --stroke: rgba(150, 215, 255, .16);
+      --glass: rgba(255,255,255,.06);
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --bad: #fb7185;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      color: var(--ink);
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding:
+        max(clamp(16px, 4vw, 48px), env(safe-area-inset-top))
+        max(clamp(16px, 4vw, 48px), env(safe-area-inset-right))
+        max(clamp(16px, 4vw, 48px), env(safe-area-inset-bottom))
+        max(clamp(16px, 4vw, 48px), env(safe-area-inset-left));
+      background:
+        radial-gradient(1100px 680px at 50% -12%, rgba(34, 211, 238, .20), transparent 62%),
+        radial-gradient(900px 620px at 8% 112%, rgba(59, 130, 246, .16), transparent 60%),
+        radial-gradient(800px 520px at 96% 92%, rgba(14, 165, 233, .12), transparent 60%),
+        linear-gradient(160deg, #07111f 0%, #0a1a2b 48%, #050e19 100%);
+      overflow-x: hidden;
+    }
+    .wrap { width: min(1180px, 100%); margin: 0 auto; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      margin-bottom: 18px; flex-wrap: wrap;
+    }
+    .back {
+      display: inline-flex; align-items: center; gap: 10px;
+      color: var(--accent2); text-decoration: none; font-size: 14px; font-weight: 600;
+      padding: 10px 14px; border-radius: 12px; border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.04);
+    }
+    .back:hover { background: rgba(255,255,255,.08); }
+    .brand { text-align: right; }
+    .kicker {
+      font-size: 11px; letter-spacing: .34em; text-transform: uppercase;
+      color: #7dd3fc; font-weight: 700;
+    }
+    h1 {
+      margin: 6px 0 0; font-size: clamp(28px, 6vw, 54px); line-height: 1.05; font-weight: 800;
+      background: linear-gradient(180deg, #ffffff 8%, #bde9ff 55%, #6cbbe8 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .sub { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+    .card {
+      border-radius: 24px; overflow: hidden;
+      background: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.025));
+      border: 1px solid rgba(180, 225, 255, .16);
+      box-shadow: 0 30px 80px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.10);
+      -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    }
+    .hero {
+      padding: 28px clamp(18px, 4vw, 34px);
+      border-bottom: 1px solid rgba(150,215,255,.10);
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+    }
+    .hero-left { max-width: 760px; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px;
+      font-size: 12px; font-weight: 700; letter-spacing: .04em;
+      border: 1px solid var(--stroke); background: rgba(255,255,255,.04); color: var(--muted);
+      white-space: nowrap;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; box-shadow: 0 0 0 4px rgba(100,116,139,.15); }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 0 4px rgba(52,211,153,.15); }
+    .dot.bad { background: var(--bad); box-shadow: 0 0 0 4px rgba(251,113,133,.15); }
+
+    .stats {
+      display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px;
+      padding: 20px clamp(18px, 4vw, 34px) 8px;
+    }
+    .stat {
+      padding: 18px 18px 16px; border-radius: 18px;
+      background: rgba(5, 16, 30, .35); border: 1px solid rgba(150,215,255,.10);
+      min-width: 0;
+    }
+    .stat-label { font-size: 12px; color: var(--muted2); text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
+    .stat-value { margin-top: 10px; font-size: clamp(24px, 4vw, 34px); font-weight: 800; line-height: 1; color: #f3fbff; font-variant-numeric: tabular-nums; }
+    .stat-meta { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.5; min-height: 1.5em; }
+    .bar { margin-top: 14px; height: 6px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; }
+    .bar > span { display: block; height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #22d3ee, #60a5fa); transition: width .5s ease; }
+    .bar.mem > span { background: linear-gradient(90deg, #34d399, #22d3ee); }
+    .bar.net > span { background: linear-gradient(90deg, #a78bfa, #fb7185); }
+
+    .charts { padding: 10px clamp(18px, 4vw, 34px) 30px; display: grid; grid-template-columns: 1fr; gap: 16px; }
+    .chart-card {
+      padding: 18px 18px 14px; border-radius: 20px;
+      background: rgba(5, 16, 30, .35); border: 1px solid rgba(150,215,255,.10);
+    }
+    .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
+    .chart-title { font-size: 15px; font-weight: 700; color: #eef9ff; }
+    .chart-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+    .leg { display: inline-flex; align-items: center; gap: 7px; }
+    .sw { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); }
+    .sw.cpu { background: #38bdf8; }
+    .sw.mem { background: #34d399; }
+    .sw.rx { background: #a78bfa; }
+    .sw.tx { background: #fb7185; }
+    .chart-wrap { position: relative; width: 100%; height: 280px; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .chart-foot { margin-top: 10px; font-size: 12px; color: var(--muted2); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+    .footer {
+      padding: 18px clamp(18px, 4vw, 34px) 26px;
+      border-top: 1px solid rgba(150,215,255,.10);
+      display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      color: var(--muted2); font-size: 12px; line-height: 1.7;
+    }
+    .footer a { color: #9ed8f5; text-decoration: none; }
+    .footer a:hover { text-decoration: underline; }
+    .err { color: #fda4af; }
+
+    @media (max-width: 980px) { .stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+    @media (max-width: 640px) {
+      .stats { grid-template-columns: 1fr; }
+      .chart-wrap { height: 220px; }
+      .brand { text-align: left; }
+      .topbar { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <a class="back" href="https://starkuz.ru/">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        На главную
+      </a>
+      <div class="brand">
+        <div class="kicker">DEVHOME / MONITORING</div>
+        <h1>Нагрузка сервера</h1>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="hero">
+        <div class="hero-left">
+          <div class="sub">Текущие показатели и история за последний час. Данные собираются с DEVHOME (node-exporter → Prometheus) и обновляются автоматически.</div>
+        </div>
+        <div class="status-pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Подключение…</span></div>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">CPU</div>
+          <div class="stat-value" id="cpuVal">—</div>
+          <div class="bar"><span id="cpuBar"></span></div>
+          <div class="stat-meta" id="cpuMeta">загрузка процессора</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Память</div>
+          <div class="stat-value" id="memVal">—</div>
+          <div class="bar mem"><span id="memBar"></span></div>
+          <div class="stat-meta" id="memMeta">использование RAM</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Сеть ↓ / ↑</div>
+          <div class="stat-value" id="netVal">—</div>
+          <div class="bar net"><span id="netBar"></span></div>
+          <div class="stat-meta" id="netMeta">текущая скорость</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Uptime / Load</div>
+          <div class="stat-value" id="upVal">—</div>
+          <div class="bar"><span id="loadBar" style="background:linear-gradient(90deg,#fbbf24,#fb7185)"></span></div>
+          <div class="stat-meta" id="upMeta">время работы и load average</div>
+        </div>
+      </div>
+
+      <div class="charts">
+        <div class="chart-card">
+          <div class="chart-head">
+            <div class="chart-title">Процессор и память</div>
+            <div class="chart-legend">
+              <span class="leg"><span class="sw cpu"></span>CPU, %</span>
+              <span class="leg"><span class="sw mem"></span>Память, %</span>
+            </div>
+          </div>
+          <div class="chart-wrap"><canvas id="cpuMemChart"></canvas></div>
+          <div class="chart-foot"><span>последний час</span><span id="cpuMemRange">—</span></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-head">
+            <div class="chart-title">Сеть</div>
+            <div class="chart-legend">
+              <span class="leg"><span class="sw rx"></span>Входящая (RX)</span>
+              <span class="leg"><span class="sw tx"></span>Исходящая (TX)</span>
+            </div>
+          </div>
+          <div class="chart-wrap"><canvas id="netChart"></canvas></div>
+          <div class="chart-foot"><span>последний час</span><span id="netRange">—</span></div>
+        </div>
+      </div>
+
+      <div class="footer">
+        <div>
+          <div>Источник: <a href="https://metrics.starkuz.ru/api/metrics" target="_blank" rel="noopener noreferrer">metrics.starkuz.ru/api/metrics</a></div>
+          <div id="updated">Обновление: —</div>
+        </div>
+        <div style="text-align:right">
+          <div>Grafana: <a href="http://192.168.2.2:3000/" target="_blank" rel="noopener noreferrer">локальная панель</a></div>
+          <div>DEVHOME · starkuz.ru</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const API = 'https://metrics.starkuz.ru/api/metrics';
+    const REFRESH_MS = 15000;
+
+    function fmtPct(v) {
+      if (v == null || !isFinite(v)) return '—';
+      return v.toFixed(1) + '%';
+    }
+    function fmtBps(bitsPerSec) {
+      if (bitsPerSec == null || !isFinite(bitsPerSec)) return '—';
+      const units = ['бит/с', 'Кбит/с', 'Мбит/с', 'Гбит/с'];
+      let v = Math.max(0, bitsPerSec);
+      let i = 0;
+      while (v >= 1000 && i < units.length - 1) { v /= 1000; i++; }
+      const d = v >= 100 ? 0 : v >= 10 ? 1 : 2;
+      return v.toFixed(d) + ' ' + units[i];
+    }
+    function fmtBytes(bytes) {
+      if (bytes == null || !isFinite(bytes)) return '—';
+      const units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
+      let v = Math.max(0, bytes);
+      let i = 0;
+      while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+      const d = v >= 100 ? 0 : v >= 10 ? 1 : 2;
+      return v.toFixed(d) + ' ' + units[i];
+    }
+    function fmtUptime(sec) {
+      if (sec == null || !isFinite(sec)) return '—';
+      sec = Math.floor(sec);
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (d > 0) return d + 'д ' + h + 'ч';
+      if (h > 0) return h + 'ч ' + m + 'м';
+      return m + 'м';
+    }
+    function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+
+    function setStatus(ok, text) {
+      document.getElementById('statusDot').className = 'dot ' + (ok ? 'ok' : 'bad');
+      document.getElementById('statusText').textContent = text;
+    }
+
+    function renderStats(data) {
+      const c = data.current || {};
+      const cpu = c.cpu_percent;
+      const mem = c.memory_percent;
+      const rx = c.net_rx_bps;
+      const tx = c.net_tx_bps;
+
+      document.getElementById('cpuVal').textContent = fmtPct(cpu);
+      document.getElementById('cpuBar').style.width = clamp(cpu || 0, 0, 100) + '%';
+      document.getElementById('cpuMeta').textContent = 'load avg (1m): ' + (c.load1 != null ? Number(c.load1).toFixed(2) : '—');
+
+      document.getElementById('memVal').textContent = fmtPct(mem);
+      document.getElementById('memBar').style.width = clamp(mem || 0, 0, 100) + '%';
+      const used = (c.memory_total_bytes != null && c.memory_available_bytes != null) ? (c.memory_total_bytes - c.memory_available_bytes) : null;
+      document.getElementById('memMeta').textContent = (used != null ? fmtBytes(used) + ' / ' + fmtBytes(c.memory_total_bytes) : 'использование RAM');
+
+      document.getElementById('netVal').textContent = '↓ ' + fmtBps(rx);
+      document.getElementById('netMeta').textContent = '↑ ' + fmtBps(tx);
+      const netScale = Math.max(rx || 0, tx || 0, 1);
+      const netPct = clamp((netScale / (100 * 1000 * 1000)) * 100, 2, 100); // visual only
+      document.getElementById('netBar').style.width = netPct + '%';
+
+      document.getElementById('upVal').textContent = fmtUptime(c.uptime_seconds);
+      document.getElementById('upMeta').textContent = 'нагрузка за 1 мин: ' + (c.load1 != null ? Number(c.load1).toFixed(2) : '—');
+      const loadPct = c.load1 != null ? clamp((c.load1 / 8) * 100, 0, 100) : 0; // 8 threads
+      document.getElementById('loadBar').style.width = loadPct + '%';
+
+      const ts = data.ts ? new Date(data.ts) : new Date();
+      document.getElementById('updated').textContent = 'Обновление: ' + ts.toLocaleString('ru-RU');
+    }
+
+    function normalizeSeries(points, valueFn) {
+      if (!Array.isArray(points)) return [];
+      return points.map(p => {
+        const t = Array.isArray(p) ? p[0] : p.ts;
+        const v = Array.isArray(p) ? p[1] : p.value;
+        const n = (v == null ? null : Number(v));
+        return { t: Number(t), v: (n != null && isFinite(n)) ? valueFn(n) : null };
+      }).filter(p => isFinite(p.t)).sort((a,b) => a.t - b.t);
+    }
+
+    function drawLineChart(canvas, seriesList, opts) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(300, Math.floor(rect.width));
+      const H = Math.max(180, Math.floor(rect.height));
+      if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+        canvas.width = W * dpr; canvas.height = H * dpr;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      const pad = { l: 48, r: 16, t: 14, b: 28 };
+      const iw = W - pad.l - pad.r;
+      const ih = H - pad.t - pad.b;
+
+      const all = seriesList.flatMap(s => s.data.filter(p => p.v != null));
+      if (all.length === 0) {
+        ctx.fillStyle = 'rgba(191,226,247,.55)';
+        ctx.font = '13px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif';
+        ctx.fillText('Нет данных', pad.l, pad.t + 20);
+        return;
+      }
+      let minX = Math.min(...all.map(p => p.t));
+      let maxX = Math.max(...all.map(p => p.t));
+      if (minX === maxX) { minX -= 1; maxX += 1; }
+      let minY = opts.minY != null ? opts.minY : 0;
+      let maxY = opts.maxY != null ? opts.maxY : Math.max(...all.map(p => p.v), 1);
+      if (opts.autoMaxY) {
+        const m = Math.max(...all.map(p => p.v), 1);
+        maxY = niceMax(m);
+      }
+      if (maxY === minY) maxY = minY + 1;
+
+      const x = t => pad.l + ((t - minX) / (maxX - minX)) * iw;
+      const y = v => pad.t + ih - ((v - minY) / (maxY - minY)) * ih;
+
+      // grid
+      ctx.strokeStyle = 'rgba(150,215,255,.10)';
+      ctx.lineWidth = 1;
+      ctx.fillStyle = 'rgba(191,226,247,.55)';
+      ctx.font = '11px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif';
+      const ticks = 4;
+      for (let i = 0; i <= ticks; i++) {
+        const vv = minY + (i / ticks) * (maxY - minY);
+        const yy = y(vv);
+        ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(W - pad.r, yy); ctx.stroke();
+        const label = opts.formatY ? opts.formatY(vv) : String(Math.round(vv));
+        ctx.fillText(label, 4, yy + 4);
+      }
+      // x labels
+      const xTicks = 4;
+      for (let i = 0; i <= xTicks; i++) {
+        const tt = minX + (i / xTicks) * (maxX - minX);
+        const xx = x(tt);
+        const d = new Date(tt);
+        const label = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        ctx.fillText(label, xx - 14, H - 6);
+      }
+
+      // series
+      seriesList.forEach(s => {
+        const pts = s.data.filter(p => p.v != null);
+        if (pts.length === 0) return;
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const xx = x(p.t), yy = y(clamp(p.v, minY, maxY));
+          if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+        });
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // fill
+        const last = pts[pts.length - 1];
+        ctx.lineTo(x(last.t), y(minY));
+        ctx.lineTo(x(pts[0].t), y(minY));
+        ctx.closePath();
+        ctx.fillStyle = s.fill || 'rgba(56,189,248,.08)';
+        ctx.fill();
+      });
+    }
+
+    function niceMax(v) {
+      if (v <= 1) return 1;
+      if (v <= 5) return 5;
+      if (v <= 10) return 10;
+      if (v <= 25) return 25;
+      if (v <= 50) return 50;
+      if (v <= 100) return 100;
+      const pow = Math.pow(10, Math.floor(Math.log10(v)));
+      const n = v / pow;
+      const nice = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+      return nice * pow;
+    }
+
+    let lastData = null;
+    function renderCharts(data) {
+      lastData = data;
+      const h = data.history || {};
+      const cpu = normalizeSeries(h.cpu_percent, v => v);
+      const mem = normalizeSeries(h.memory_percent, v => v);
+      const rx = normalizeSeries(h.net_rx_bps, v => v);
+      const tx = normalizeSeries(h.net_tx_bps, v => v);
+
+      drawLineChart(document.getElementById('cpuMemChart'), [
+        { data: cpu, color: '#38bdf8', fill: 'rgba(56,189,248,.10)' },
+        { data: mem, color: '#34d399', fill: 'rgba(52,211,153,.08)' },
+      ], { minY: 0, maxY: 100, formatY: v => Math.round(v) + '%' });
+
+      drawLineChart(document.getElementById('netChart'), [
+        { data: rx, color: '#a78bfa', fill: 'rgba(167,139,250,.10)' },
+        { data: tx, color: '#fb7185', fill: 'rgba(251,113,133,.07)' },
+      ], { minY: 0, autoMaxY: true, formatY: v => fmtBps(v) });
+
+      const range = (arr) => {
+        if (!arr.length) return '—';
+        const a = new Date(arr[0].t).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+        const b = new Date(arr[arr.length-1].t).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+        return a + ' — ' + b;
+      };
+      document.getElementById('cpuMemRange').textContent = range(cpu.length ? cpu : mem);
+      document.getElementById('netRange').textContent = range(rx.length ? rx : tx);
+    }
+
+    async function load() {
+      try {
+        const res = await fetch(API, { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        renderStats(data);
+        renderCharts(data);
+        setStatus(true, 'Онлайн · обновляется каждые 15 с');
+      } catch (e) {
+        console.error(e);
+        setStatus(false, 'Нет связи с API метрик');
+        document.getElementById('updated').innerHTML = '<span class="err">Ошибка: ' + (e && e.message ? e.message : 'не удалось загрузить') + '</span>';
+      }
+    }
+
+    window.addEventListener('resize', () => { if (lastData) renderCharts(lastData); });
+    load();
+    setInterval(load, REFRESH_MS);
+  </script>
+</body>
+</html>
